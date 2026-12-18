@@ -1,0 +1,9 @@
+.env*
+.github
+scripts
+supabase
+*.md
+*.zip
+*.log
+*.tsbuildinfo
+vercel.two-hour.json
