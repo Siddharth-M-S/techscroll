@@ -80,3 +80,15 @@ Use the Vercel CLI from the source folder. Run `vercel link` and choose the exis
 For two-hour refreshes without GitHub Actions, use Supabase Vault. Save the production HTTPS vercel.app origin without a trailing slash as techscroll_origin and the same random CRON_SECRET as techscroll_cron. Run supabase/schedule.sql in SQL Editor. Check Cron job history and Vercel logs. The schedule skips 06:17 UTC because Vercel handles that run. Use one supplemental scheduler only. The daily Vercel jobs work independently after database setup.
 
 Before inviting anyone check the actual production URL. Confirm signup with an incorrect code fails, register one member, verify a fresh browser must sign in, trigger ingestion, then save one item and check it survives sign-out. If the invite is unknown, replace INVITE_CODE in Vercel and redeploy. Existing members remain registered.
+
+## Current production configuration
+
+The hosted app uses the signed Supabase Edge Function option. This replaces the direct DATABASE_URL and SUPABASE_SERVICE_ROLE_KEY settings in Vercel. Supabase provides both credentials to its own runtime. Keep the Data API disabled. Public Auth signup should be disabled in Supabase because the invite route uses admin.createUser. Auth identities without a matching public.users record have no feed access.
+
+The function accepts Ed25519-signed application requests with a 90-second clock window. Feed and member requests also check the user token. Vercel validates the invite before signing registration. The server signs only specific application operations. Never expose EDGE_SIGNING_KEY. For a new installation generate your own Ed25519 pair, store the base64 PKCS8 DER private key as EDGE_SIGNING_KEY on Vercel and place the base64 SPKI DER public key in edge/public.key. Keep the private key out of Git.
+
+Run npm ci and node scripts/build-edge.mjs after changing shared server logic. Deploy the generated .edge-bundle.mjs as index.ts of the Supabase function named techscroll, with gateway JWT verification disabled because the function verifies the request signature itself. Deploy Vercel with NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, EDGE_SIGNING_KEY, INVITE_CODE and CRON_SECRET. Test that unsigned function calls return 403 and unauthenticated feed requests are rejected.
+
+For this configuration the optional GEMINI_API_KEY and GEMINI_MODEL belong in Supabase Edge Function secrets and YOUTUBE_API_KEY in Vercel Production. With no keys, RSS and keyword fallback remain available. Only future items are evaluated when adding Gemini.
+
+The hosted scheduler uses a separate random 32-byte hexadecimal techscroll_cron token in Supabase Vault, independent of CRON_SECRET. Vercel stores only its SHA-256 hex digest in SCHEDULE_TOKEN_SHA256 for /api/ingest. Use supabase/schedule.sql once after setting the Vault secrets. GitHub scheduling stays off unless TECHSCROLL_URL is set. Leave it unset with the Supabase scheduler.

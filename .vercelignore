@@ -7,3 +7,4 @@ supabase
 *.log
 *.tsbuildinfo
 vercel.two-hour.json
+.edge-bundle.mjs

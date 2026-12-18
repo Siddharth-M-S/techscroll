@@ -1,4 +1,4 @@
-import {configured} from "./ready"
+import { configured } from "./ready";
 import { createClient } from "@supabase/supabase-js";
 import { demo, tx } from "./db";
 import { demoId } from "./seed";
@@ -13,7 +13,14 @@ export class Problem extends Error {
 }
 export function endpoint(fn: (r: Request) => Promise<unknown>) {
   return async (r: Request) => {
-    if(!demo && !configured())return Response.json({success:false,reason:"TechScroll is being connected. Please try later."},{status:503,headers:{"Cache-Control":"no-store"}});
+    if (!demo && !configured())
+      return Response.json(
+        {
+          success: false,
+          reason: "TechScroll is being connected. Please try later.",
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
     try {
       return Response.json(await fn(r), {
         headers: { "Cache-Control": "private,no-store" },

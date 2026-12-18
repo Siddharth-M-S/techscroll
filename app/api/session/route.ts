@@ -1,12 +1,13 @@
+import { bridge, relay } from "@/lib/bridge";
 import { admin, endpoint, member, Problem } from "@/lib/api";
 import { demo, tx } from "@/lib/db";
 import { z } from "zod";
 export const POST = endpoint(async (r) => {
   const body = await r.json();
-  if (!body.signup) return member(r);
+  if (!body.signup) return bridge ? relay("session", {}, r) : member(r);
   const { invite, email, password, username } = z
     .object({
-      invite: z.string().max(128),
+      invite: z.string().max(128).optional(),
       email: z.email(),
       password: z.string().min(8).max(72),
       username: z
@@ -15,8 +16,13 @@ export const POST = endpoint(async (r) => {
         .regex(/^[a-z0-9_]{3,24}$/),
     })
     .parse(body);
-  if (demo || !process.env.INVITE_CODE || process.env.INVITE_CODE !== invite)
+  if (
+    !process.env.TECHSCROLL_EDGE_RUNTIME &&
+    (demo || !process.env.INVITE_CODE || process.env.INVITE_CODE !== invite)
+  )
     throw new Problem("Check your invite code.");
+  if (bridge)
+    return relay("session", { signup: true, email, password, username });
   const auth = admin().auth.admin;
   const { data, error } = await auth.createUser({
     email,

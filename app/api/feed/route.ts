@@ -1,3 +1,4 @@
+import { bridge, relay } from "@/lib/bridge";
 import { z } from "zod";
 import { endpoint, member, Problem } from "@/lib/api";
 import { permit, tx } from "@/lib/db";
@@ -12,6 +13,7 @@ const filter = z.object({
   cursor: z.string().max(100).optional(),
 });
 export const POST = endpoint(async (r) => {
+  if (bridge) return relay("feed", await r.json(), r);
   const u = await member(r),
     body = await r.json();
   if (body.kind) {

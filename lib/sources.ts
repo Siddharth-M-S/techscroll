@@ -1,3 +1,4 @@
+import { bridge, relay } from "./bridge";
 import Parser from "rss-parser";
 import { z } from "zod";
 import { image } from "./metadata";
@@ -80,7 +81,11 @@ async function fetchSource(s: Source): Promise<Candidate[]> {
     return parseFeed(s, await r.text());
   }
   const key = process.env.YOUTUBE_API_KEY;
-  if (!key || !(await permit("youtube", 2))) return [];
+  if (
+    !key ||
+    !(bridge ? await relay<boolean>("quota") : await permit("youtube", 2))
+  )
+    return [];
   const p = new URLSearchParams({
     part: "snippet",
     type: "video",
@@ -111,20 +116,25 @@ async function fetchSource(s: Source): Promise<Candidate[]> {
     }));
 }
 export async function collect() {
-  const sources = (await tx((q) =>
-    q(
-      `select * from sources where active and (type='rss' or last_fetched_at is null or last_fetched_at<now()-interval '11 hours') order by last_fetched_at nulls first`,
-    ),
-  )) as Source[];
-  const failed: string[] = [];
+  const sources = bridge
+    ? await relay<Source[]>("sources")
+    : ((await tx((q) =>
+        q(
+          `select * from sources where active and (type='rss' or last_fetched_at is null or last_fetched_at<now()-interval '11 hours') order by last_fetched_at nulls first`,
+        ),
+      )) as Source[]);
+  const failed: string[] = [],
+    fetched: string[] = [];
   const lists = await Promise.all(
     sources.map(async (s) => {
       try {
         if (s.type === "youtube" && !process.env.YOUTUBE_API_KEY) return [];
         const recent = await fetchSource(s);
-        await tx((q) =>
-          q("update sources set last_fetched_at=now() where id=$1", [s.id]),
-        );
+        if (bridge) fetched.push(s.id);
+        else
+          await tx((q) =>
+            q("update sources set last_fetched_at=now() where id=$1", [s.id]),
+          );
         return recent;
       } catch {
         failed.push(s.name);
@@ -135,5 +145,15 @@ export async function collect() {
   const candidates = lists
     .flat()
     .sort((a, b) => a.published_at!.localeCompare(b.published_at!));
-  return { ...(await ingest(candidates)), failed, found: candidates.length };
+  const result = bridge
+    ? await relay<{ added: number; fresh: number }>("collect", {
+        fetched,
+        items: candidates.map((c) => ({
+          ...c,
+          title: c.title.slice(0, 240),
+          description: c.description.slice(0, 600),
+        })),
+      })
+    : await ingest(candidates);
+  return { ...result, failed, found: candidates.length };
 }
