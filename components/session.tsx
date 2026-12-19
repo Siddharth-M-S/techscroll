@@ -2,19 +2,40 @@ import { createClient } from "@supabase/supabase-js";
 import { useState } from "react";
 import { Button } from "./ui/button";
 import { Layers } from "lucide-react";
+import { requestWithDeadline, withDeadline } from "@/lib/request-deadline";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-export const auth = url && key ? createClient(url, key).auth : null;
-export async function api<T>(path: string, body: object): Promise<T> {
-  const token = (await auth?.getSession())?.data.session?.access_token;
-  const res = await fetch("/api/" + path, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
+export const auth =
+  url && key
+    ? createClient(url, key, {
+        global: {
+          fetch: (input, init) => requestWithDeadline(fetch, input, init, 8000),
+        },
+      }).auth
+    : null;
+export async function api<T>(
+  path: string,
+  body: object,
+  signal?: AbortSignal,
+): Promise<T> {
+  const token = auth
+    ? (await withDeadline(auth.getSession(), 4000)).data.session?.access_token
+    : undefined;
+  signal?.throwIfAborted();
+  const res = await requestWithDeadline(
+    fetch,
+    "/api/" + path,
+    {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+    12000,
+  );
   const data = await res.json().catch(() => ({ reason: "Try again shortly." }));
   if (!res.ok || data.success === false)
     throw Error(
@@ -37,11 +58,13 @@ export function Brand() {
 export function Login() {
   const [signup, set] = useState(false),
     [error, fail] = useState(""),
-    [busy, wait] = useState(false);
+    [busy, wait] = useState(false),
+    [registeredEmail, setRegisteredEmail] = useState("");
   return (
     <main className="center">
       <form
         className="panel"
+        aria-busy={busy}
         onSubmit={async (e) => {
           e.preventDefault();
           wait(true);
@@ -52,19 +75,35 @@ export function Login() {
             email: get("email").trim(),
             password: get("password"),
           };
+          let registered = false;
           try {
             if (!auth) throw Error("Configure Supabase before signing in.");
-            if (signup)
+            if (signup) {
               await api("session", {
                 signup,
                 ...details,
                 invite: get("invite"),
                 username: get("username"),
               });
+              registered = true;
+            }
             const { error } = await auth.signInWithPassword(details);
             if (error) throw error;
           } catch (e) {
-            fail((e as Error).message);
+            if (registered) {
+              setRegisteredEmail(details.email);
+              set(false);
+              fail(
+                "Account created, but sign-in didn’t finish. Sign in below; you don’t need to register again.",
+              );
+            } else {
+              const message = (e as Error).message;
+              fail(
+                signup
+                  ? message + " If you already registered, switch to Sign in."
+                  : message,
+              );
+            }
           } finally {
             wait(false);
           }
@@ -86,7 +125,14 @@ export function Login() {
         )}
         <label>
           Email
-          <input required type="email" name="email" autoComplete="email" />
+          <input
+            key={signup ? "join-email" : "login-email"}
+            required
+            type="email"
+            name="email"
+            autoComplete="email"
+            defaultValue={registeredEmail}
+          />
         </label>
         <label>
           Password
@@ -105,9 +151,18 @@ export function Login() {
           </label>
         )}
         {error && <p role="alert">{error}</p>}
-        <Button disabled={busy}>{signup ? "Create account" : "Sign in"}</Button>
+        <Button disabled={busy}>
+          {busy
+            ? signup
+              ? "Creating account…"
+              : "Signing in…"
+            : signup
+              ? "Create account"
+              : "Sign in"}
+        </Button>
         <button
           type="button"
+          disabled={busy}
           onClick={() => {
             set(!signup);
             fail("");

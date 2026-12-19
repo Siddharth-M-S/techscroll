@@ -750,3 +750,39 @@ button.art {
     display: none;
   }
 }
+
+.feed-status {
+  position: sticky;
+  top: 83px;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(2.5em, auto) 2em auto;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-bottom: 0.65rem;
+  padding: 0.6rem 0.75rem;
+}
+.feed-status [role="status"],
+.feed-status small {
+  grid-column: 1 / -1;
+}
+.feed-status > button {
+  justify-self: end;
+}
+@media (max-width: 860px) {
+  .feed-status {
+    top: 66px;
+  }
+}
+
+/* Keep the initial cards eager; defer layout/paint of distant cards. */
+main article:nth-of-type(n + 4) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 241px;
+}
+@media (max-width: 620px) {
+  main article:nth-of-type(n + 4) {
+    contain-intrinsic-block-size: auto 400px;
+  }
+}

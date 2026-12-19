@@ -92,3 +92,24 @@ Run npm ci and node scripts/build-edge.mjs after changing shared server logic. D
 For this configuration the optional GEMINI_API_KEY and GEMINI_MODEL belong in Supabase Edge Function secrets and YOUTUBE_API_KEY in Vercel Production. With no keys, RSS and keyword fallback remain available. Only future items are evaluated when adding Gemini.
 
 The hosted scheduler uses a separate random 32-byte hexadecimal techscroll_cron token in Supabase Vault, independent of CRON_SECRET. Vercel stores only its SHA-256 hex digest in SCHEDULE_TOKEN_SHA256 for /api/ingest. Use supabase/schedule.sql once after setting the Vault secrets. GitHub scheduling stays off unless TECHSCROLL_URL is set. Leave it unset with the Supabase scheduler.
+
+## Live-feed staging check
+
+The member Home → Latest view checks on foreground return, reconnect, and
+every 90 seconds while visible. It preserves the current cards and scroll
+position until the reader taps **New updates**. “Last checked” is the browser's
+last successful check, not a publisher-ingestion timestamp. The feed stays private.
+
+The production schedule is unchanged. The optional
+`supabase/schedule-fast.staging.sql` is a staging-only two-minute scheduler
+experiment; do not apply it to production without validating job execution,
+source policies and quotas (roughly 720 calls/day), and measuring publisher
+timestamp to visible card. Reapply `supabase/schedule.sql` to roll it back.
+Supabase Cron records the queued HTTP call; check the HTTP response and actual
+article write separately. No priority alert is inferred from unverified headlines.
+
+Run `npm run test:qa` for request deadlines, bounded RSS retry behavior and the
+staging schedule stub. `scripts/entry-auth-qa.mjs` runs at port 3171 against a
+production-shaped **local** app and browser-intercepted synthetic Auth, member,
+and feed responses. Use only the `qa-auth.invalid` origin and dummy values for
+the required auth/bridge variables for that test. Never use production secrets.

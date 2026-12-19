@@ -1,5 +1,6 @@
 import { bridge, relay } from "./bridge";
 import Parser from "rss-parser";
+import { fetchRssXml } from "./rss-fetch";
 import { z } from "zod";
 import { image } from "./metadata";
 import { permit, tx } from "./db";
@@ -68,18 +69,7 @@ async function fetchSource(s: Source): Promise<Candidate[]> {
     cache: "no-store" as const,
     signal: AbortSignal.timeout(7000),
   };
-  if (s.type === "rss") {
-    const r = await fetch(s.url_or_query, {
-      ...init,
-      headers: {
-        Accept:
-          "application/rss+xml, application/atom+xml, application/xml, text/xml",
-        "User-Agent": "TechScroll/1.0 RSS Reader",
-      },
-    });
-    if (!r.ok) throw Error();
-    return parseFeed(s, await r.text());
-  }
+  if (s.type === "rss") return parseFeed(s, await fetchRssXml(s.url_or_query));
   const key = process.env.YOUTUBE_API_KEY;
   if (
     !key ||

@@ -1,6 +1,17 @@
 {
   "crons": [
-    { "path": "/api/awake", "schedule": "15 5 * * *" },
-    { "path": "/api/ingest", "schedule": "17 6 * * *" }
-  ]
+    {
+      "path": "/api/awake",
+      "schedule": "15 5 * * *"
+    },
+    {
+      "path": "/api/ingest",
+      "schedule": "17 6 * * *"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "qa/live-feed-hardening": false
+    }
+  }
 }

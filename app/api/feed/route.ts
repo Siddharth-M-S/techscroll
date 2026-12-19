@@ -59,14 +59,16 @@ export const POST = endpoint(async (r) => {
 select id,submitted_by is not null as has_submitter,source_type,source_name,title,description,brief,url,image_url,category,published_at,i.created_at,
 count(l.user_id)::int likes,coalesce(bool_or(l.user_id=auth.uid()),false) liked,
 exists(select from bookmarks where item_id=i.id and user_id=auth.uid()) saved,
-case when $1 then count(l.user_id) filter(where l.created_at>now()-interval '48 hours')::int else 0 end score
+case when $1 then count(l.user_id) filter(where l.created_at>now()-interval '48 hours')::int else 0 end score,
+case when source_type='manual' then i.created_at else coalesce(published_at,i.created_at) end sort_at
 from items i left join likes l on l.item_id=i.id
 where is_tech and ($2::text is null or category=$2) and ($3::text is null or source_type=$3)
 and ($4='' or to_tsvector('english',title||' '||description) @@ websearch_to_tsquery('english',$4))
 and ($5::uuid is null or id=$5) group by i.id)
-select * from cards where ($6::text is null or case when $6='liked' then liked else saved end)
-and ($7::int is null or (score,created_at,id)<($7,$8::timestamptz,$9::uuid))
-order by score desc,created_at desc,id desc limit 21`,
+select *,to_char(sort_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sort_cursor
+from cards where ($6::text is null or case when $6='liked' then liked else saved end)
+and ($7::int is null or (score,sort_at,id)<($7,$8::timestamptz,$9::uuid))
+order by score desc,sort_at desc,id desc limit 21`,
         [
           f.trending,
           f.cat ?? null,
@@ -83,14 +85,10 @@ order by score desc,created_at desc,id desc limit 21`,
   );
   const last = rows[19];
   return {
-    items: rows.slice(0, 20),
+    items: rows.slice(0, 20).map(({ sort_at, sort_cursor, ...card }) => card),
     next:
       rows.length > 20
-        ? [
-            last.score,
-            new Date(last.created_at as string).toISOString(),
-            last.id,
-          ].join("|")
+        ? [last.score, last.sort_cursor, last.id].join("|")
         : undefined,
   };
 });

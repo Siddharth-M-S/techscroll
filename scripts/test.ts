@@ -69,6 +69,27 @@ const a = await api({}),
   b = await api({ cursor: a.next });
 assert.equal(a.items.length, 20);
 assert.equal(b.items.length, 2);
+assert.equal(new Set([...a.items, ...b.items].map((i) => i.id)).size, 22);
+const latest = [...a.items, ...b.items].map((i) =>
+  Date.parse(
+    i.source_type === "manual"
+      ? i.created_at
+      : (i.published_at ?? i.created_at),
+  ),
+);
+assert(latest.every((time, i) => i === 0 || latest[i - 1] >= time));
+const lateArticle = await ingest([
+  {
+    ...c,
+    url: "https://example.org/late-backfill",
+    published_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+  },
+]);
+assert.equal(lateArticle.added, 1);
+assert.notEqual(
+  (await api({})).items[0].url,
+  "https://example.org/late-backfill",
+);
 await api({ kind: "likes", on: true, id: a.items[0].id });
 assert.equal((await api({ trending: true })).items[0].likes, 1);
 assert.equal((await api({ search: "Transformer", cat: "AI" })).items.length, 2);
@@ -80,6 +101,15 @@ assert.equal((await query("select * from items")).length, 0);
 console.log(
   "Passed RLS, quotas, preview safety, RSS recency, dedupe, fallback, manual approval, cursor, trending, search and pruning.",
 );
+const interrupted = { ...c, url: "https://example.org/rollback" };
+await assert.rejects(
+  ingest([{ ...interrupted, published_at: "invalid date" }]),
+);
+assert.equal((await ingest([interrupted])).added, 1);
+assert.equal((await ingest([interrupted])).fresh, 0);
+await query("delete from items");
+console.log("A failed article write rolls back its verdict and is retried.");
+
 const savedFetch = globalThis.fetch;
 let calls = 0;
 process.env.GEMINI_API_KEY = "mock";

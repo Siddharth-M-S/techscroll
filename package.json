@@ -8,7 +8,8 @@
     "test": "node --import tsx scripts/test.ts",
     "test:ui": "node scripts/smoke.mjs",
     "seed": "node --env-file=.env.local --import tsx scripts/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:qa": "node --import tsx scripts/request-deadline-qa.ts && node --import tsx scripts/rss-retry-qa.ts && node scripts/schedule-qa.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

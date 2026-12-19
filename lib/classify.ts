@@ -97,27 +97,30 @@ export async function ingest(input: Candidate[], uid?: string) {
     } catch {}
   }
   const ids = [...unique.keys()];
-  // Reserve each URL once, with the deterministic fallback in case a worker stops.
-  const reserved = await tx(async (q) => {
+  // Select work without recording a verdict. A worker that stops before the
+  // per-item transaction commits must leave the URL eligible for another run.
+  const pending = await tx(async (q) => {
     if (!ids.length) return [];
     const rows = await q(
-      `insert into private.decisions(hash,verdict)
-select h,v::jsonb from unnest($1::text[],$2::text[]) with ordinality as d(h,v,ord)
-where not exists(select from items where external_id=h) and not exists(select from private.decisions where hash=h) order by ord desc limit 50 on conflict do nothing returning hash`,
-      [ids, ids.map((h) => JSON.stringify(fallback(unique.get(h)!)))],
+      `select h as hash from unnest($1::text[]) with ordinality as d(h,ord)
+where not exists(select from items where external_id=h)
+and not exists(select from private.decisions where hash=h)
+order by ord desc limit 50`,
+      [ids],
     );
     return rows.map((r) => unique.get(String(r.hash))!).reverse();
   });
-  let added = 0;
-  for (let i = 0; i < reserved.length; i += 10) {
-    const batch = reserved.slice(i, i + 10),
+  let added = 0,
+    fresh = 0;
+  for (let i = 0; i < pending.length; i += 10) {
+    const batch = pending.slice(i, i + 10),
       answers = await classify(batch);
     await tx(async (q) => {
       for (const [j, c] of batch.entries()) {
         const a = answers[j],
           h = hash(c.url);
-        await q(
-          "update private.decisions set verdict=$1::jsonb where hash=$2",
+        const claimed = await q(
+          "insert into private.decisions(hash,verdict) values($2,$1::jsonb) on conflict do nothing returning hash",
           [
             JSON.stringify({
               isTech: a.isTech,
@@ -127,6 +130,8 @@ where not exists(select from items where external_id=h) and not exists(select fr
             h,
           ],
         );
+        if (!claimed.length) continue;
+        fresh += 1;
         if (!a.isTech || a.confidence < 0.6) continue;
         if (uid) {
           await q("select set_config('app.approved',$1,true)", [h]);
@@ -157,5 +162,5 @@ values($1,$2,$3,$4,$5,$6,$7,$8,$9,true,$10,$11,$12,$13::jsonb) on conflict do no
     });
   }
   await prune();
-  return { added, fresh: reserved.length };
+  return { added, fresh };
 }
